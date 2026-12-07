@@ -152,22 +152,6 @@ def close_db(_error):
         connection.close()
 
 
-def initialize_database():
-    """Create tables and add new columns to older project databases."""
-    with sqlite3.connect(DB) as connection:
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.executescript(SCHEMA)
-
-        goal_columns = [row[1] for row in connection.execute("PRAGMA table_info(goals)")]
-        if "deadline" not in goal_columns:
-            connection.execute("ALTER TABLE goals ADD COLUMN deadline TEXT DEFAULT ''")
-
-        transaction_columns = [
-            row[1] for row in connection.execute("PRAGMA table_info(transactions)")
-        ]
-        if "goal_id" not in transaction_columns:
-            connection.execute("ALTER TABLE transactions ADD COLUMN goal_id INTEGER")
-
 
 initialize_database()
 

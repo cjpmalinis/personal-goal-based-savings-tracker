@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: personal-goal-based-savings-tracker
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --chdir Python --workers 1 --threads 4 --timeout 120 app:app
+    healthCheckPath: /
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_PATH
+        value: /var/data/savings.db
+    disk:
+      name: savings-tracker-data
+      mountPath: /var/data
+      sizeGB: 1

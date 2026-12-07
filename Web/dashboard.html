@@ -8,17 +8,27 @@
 <div class="card shadow-sm mb-4">
   <div class="card-body">
     <h5 class="card-title">Add Deposit / Withdraw</h5>
+    {% if goals %}
     <form method="post" action="{{ url_for('add_transaction') }}" class="row g-2">
-      <div class="col-6 col-md-3">
+      <div class="col-12 col-md-3">
+        <select name="goal_id" class="form-select" required>
+          <option value="">Select savings goal</option>
+          {% for goal in goals %}<option value="{{ goal.id }}">{{ goal.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
         <select name="kind" class="form-select">
           <option value="deposit">Deposit (+)</option>
           <option value="withdraw">Withdraw (−)</option>
         </select>
       </div>
-      <div class="col-6 col-md-3"><input name="amount" type="number" step="0.01" min="0.01" class="form-control" placeholder="Amount (₱)" required></div>
-      <div class="col-12 col-md-4"><input name="note" class="form-control" placeholder="Note (e.g., Payday)"></div>
+      <div class="col-6 col-md-2"><input name="amount" type="number" step="0.01" min="0.01" class="form-control" placeholder="Amount (₱)" required></div>
+      <div class="col-12 col-md-3"><input name="note" class="form-control" placeholder="Note (e.g., Payday)"></div>
       <div class="col-12 col-md-2"><button class="btn btn-success w-100">Save</button></div>
     </form>
+    {% else %}
+    <p class="text-muted mb-0">Create a savings goal first before recording a deposit or withdrawal.</p>
+    {% endif %}
   </div>
 </div>
 
@@ -34,18 +44,18 @@
       <div class="col-12 col-md-3"><button class="btn btn-success w-100">Create Goal</button></div>
     </form>
     {% if not goals %}<p class="text-muted mb-0">No goals yet. Create your first goal above!</p>{% endif %}
-    {% for g in goals %}
+    {% for goal in goals %}
     <div class="mb-4">
       <div class="d-flex flex-wrap justify-content-between">
-        <strong>{{ g.name }}</strong>
-        <span class="text-muted small">{{ balance|peso }} / {{ g.target|peso }}</span>
+        <strong>{{ goal.name }}</strong>
+        <span class="text-muted small">{{ goal.saved|peso }} / {{ goal.target|peso }}</span>
       </div>
       <div class="progress my-2" style="height: 14px;">
-        <div class="progress-bar {{ 'bg-success' if g.pct >= 100 else '' }}" style="width: {{ g.pct }}%">{{ g.pct }}%</div>
+        <div class="progress-bar {{ 'bg-success' if goal.pct >= 100 else '' }}" style="width: {{ goal.pct }}%">{{ goal.pct }}%</div>
       </div>
       <div class="goal-actions d-flex gap-2">
-        <a class="btn btn-sm btn-outline-success" href="{{ url_for('edit_goal', gid=g.id) }}">Edit</a>
-        <form class="d-flex flex-fill flex-sm-grow-0" method="post" action="{{ url_for('delete_goal', gid=g.id) }}" onsubmit="return confirm('Delete this goal?')">
+        <a class="btn btn-sm btn-outline-success" href="{{ url_for('edit_goal', gid=goal.id) }}">Edit</a>
+        <form class="d-flex flex-fill flex-sm-grow-0" method="post" action="{{ url_for('delete_goal', gid=goal.id) }}" onsubmit="return confirm('Delete this goal? It must have no transactions.')">
           <button class="btn btn-sm btn-outline-danger flex-fill">Delete</button>
         </form>
       </div>
@@ -60,11 +70,12 @@
     {% if not txs %}<p class="text-muted mb-0">No transactions yet.</p>{% else %}
     <div class="table-responsive">
       <table class="table align-middle history">
-        <thead><tr><th>Date</th><th>Type</th><th>Note</th><th class="text-end">Amount</th><th></th></tr></thead>
+        <thead><tr><th>Date</th><th>Goal</th><th>Type</th><th>Note</th><th class="text-end">Amount</th><th></th></tr></thead>
         <tbody>
         {% for t in txs %}
           <tr>
             <td data-label="Date">{{ t.created_at }}</td>
+            <td data-label="Goal">{{ t.goal_name or 'Unassigned' }}</td>
             <td data-label="Type"><span class="badge bg-{{ 'success' if t.kind == 'deposit' else 'danger' }}">{{ t.kind|capitalize }}</span></td>
             <td data-label="Note">{{ t.note }}</td>
             <td data-label="Amount" class="text-end {{ 'text-success' if t.kind == 'deposit' else 'text-danger' }}">{{ '+' if t.kind == 'deposit' else '−' }}{{ t.amount|peso }}</td>

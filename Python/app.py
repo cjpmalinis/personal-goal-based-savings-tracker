@@ -1,5 +1,7 @@
 import os
 import sqlite3
+import psycopg2
+from psycopg2.extras import RealDictCursor
 import secrets
 import hashlib
 from datetime import timedelta
@@ -14,66 +16,133 @@ from werkzeug.security import generate_password_hash, check_password_hash
 # Flask looks for the HTML files in the Web folder.
 app = Flask(__name__, template_folder="../Web", static_folder="../Web", static_url_path="/static")
 
-# Set SECRET_KEY in the hosting provider's environment variables.
-# The fallback is only for local classroom development.
+# Production requires a SECRET_KEY environment variable.
 app.secret_key = os.environ.get("SECRET_KEY") or "local-development-only-change-me"
-
-# Render persistent disk mount path is configured in render.yaml.
-# Locally, the database remains beside this app.py file.
-DB = os.environ.get(
-    "DATABASE_PATH",
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "savings.db")
-)
-
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS goals (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    name TEXT NOT NULL,
-    target REAL NOT NULL CHECK(target > 0),
-    deadline TEXT DEFAULT '',
-    FOREIGN KEY(user_id) REFERENCES users(id)
-);
-
-CREATE TABLE IF NOT EXISTS transactions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    goal_id INTEGER,
-    kind TEXT NOT NULL CHECK(kind IN ('deposit', 'withdraw')),
-    amount REAL NOT NULL CHECK(amount > 0),
-    note TEXT DEFAULT '',
-    created_at TEXT DEFAULT (datetime('now', 'localtime')),
-    FOREIGN KEY(user_id) REFERENCES users(id),
-    FOREIGN KEY(goal_id) REFERENCES goals(id)
-);
-
-CREATE TABLE IF NOT EXISTS password_reset_tokens (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    token_hash TEXT NOT NULL UNIQUE,
-    expires_at TEXT NOT NULL,
-    used INTEGER NOT NULL DEFAULT 0,
-    FOREIGN KEY(user_id) REFERENCES users(id)
-);
-"""
+DATABASE_URL = os.environ.get("DATABASE_URL")
+DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "savings.db")
 
 
-# -----------------------------
-# DATABASE
-# -----------------------------
+class DatabaseConnection:
+    """Small compatibility wrapper so the same app can use SQLite locally
+    and PostgreSQL in production. Application queries use ? placeholders."""
+    def __init__(self):
+        self.is_postgres = bool(DATABASE_URL)
+        if self.is_postgres:
+            self.connection = psycopg2.connect(
+                DATABASE_URL,
+                sslmode="require",
+                cursor_factory=RealDictCursor,
+                connect_timeout=15
+            )
+        else:
+            self.connection = sqlite3.connect(DB)
+            self.connection.row_factory = sqlite3.Row
+            self.connection.execute("PRAGMA foreign_keys = ON")
+
+    def execute(self, query, params=()):
+        if self.is_postgres:
+            cursor = self.connection.cursor()
+            cursor.execute(query.replace("?", "%s"), params)
+            return cursor
+        return self.connection.execute(query, params)
+
+    def commit(self):
+        self.connection.commit()
+
+    def close(self):
+        self.connection.close()
+
 
 def db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB)
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys = ON")
+        g.db = DatabaseConnection()
     return g.db
+
+
+def initialize_database():
+    """Create the matching schema in PostgreSQL (hosted) or SQLite (local)."""
+    if DATABASE_URL:
+        if os.environ.get("RENDER") and not os.environ.get("SECRET_KEY"):
+            raise RuntimeError("SECRET_KEY must be configured in the hosting environment.")
+        connection = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=15)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS users (
+                        id BIGSERIAL PRIMARY KEY,
+                        username TEXT UNIQUE NOT NULL,
+                        password_hash TEXT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS goals (
+                        id BIGSERIAL PRIMARY KEY,
+                        user_id BIGINT NOT NULL REFERENCES users(id),
+                        name TEXT NOT NULL,
+                        target DOUBLE PRECISION NOT NULL CHECK(target > 0),
+                        deadline TEXT DEFAULT ''
+                    );
+                    CREATE TABLE IF NOT EXISTS transactions (
+                        id BIGSERIAL PRIMARY KEY,
+                        user_id BIGINT NOT NULL REFERENCES users(id),
+                        goal_id BIGINT REFERENCES goals(id) ON DELETE SET NULL,
+                        kind TEXT NOT NULL CHECK(kind IN ('deposit', 'withdraw')),
+                        amount DOUBLE PRECISION NOT NULL CHECK(amount > 0),
+                        note TEXT DEFAULT '',
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                        id BIGSERIAL PRIMARY KEY,
+                        user_id BIGINT NOT NULL REFERENCES users(id),
+                        token_hash TEXT NOT NULL UNIQUE,
+                        expires_at TEXT NOT NULL,
+                        used INTEGER NOT NULL DEFAULT 0
+                    );
+                """)
+            connection.commit()
+        finally:
+            connection.close()
+    else:
+        with sqlite3.connect(DB) as connection:
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.executescript("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS goals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    target REAL NOT NULL CHECK(target > 0),
+                    deadline TEXT DEFAULT '',
+                    FOREIGN KEY(user_id) REFERENCES users(id)
+                );
+                CREATE TABLE IF NOT EXISTS transactions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    goal_id INTEGER,
+                    kind TEXT NOT NULL CHECK(kind IN ('deposit', 'withdraw')),
+                    amount REAL NOT NULL CHECK(amount > 0),
+                    note TEXT DEFAULT '',
+                    created_at TEXT DEFAULT (datetime('now', 'localtime')),
+                    FOREIGN KEY(user_id) REFERENCES users(id),
+                    FOREIGN KEY(goal_id) REFERENCES goals(id)
+                );
+                CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    expires_at TEXT NOT NULL,
+                    used INTEGER NOT NULL DEFAULT 0,
+                    FOREIGN KEY(user_id) REFERENCES users(id)
+                );
+            """)
+            goal_columns = [row[1] for row in connection.execute("PRAGMA table_info(goals)")]
+            if "deadline" not in goal_columns:
+                connection.execute("ALTER TABLE goals ADD COLUMN deadline TEXT DEFAULT ''")
+            transaction_columns = [row[1] for row in connection.execute("PRAGMA table_info(transactions)")]
+            if "goal_id" not in transaction_columns:
+                connection.execute("ALTER TABLE transactions ADD COLUMN goal_id INTEGER")
 
 
 @app.teardown_appcontext
@@ -225,16 +294,17 @@ def signup():
 
     try:
         cursor = db().execute(
-            "INSERT INTO users(username, password_hash) VALUES(?, ?)",
+            "INSERT INTO users(username, password_hash) VALUES(?, ?) RETURNING id",
             (username, generate_password_hash(password))
         )
+        new_user_id = cursor.fetchone()["id"]
         db().commit()
-    except sqlite3.IntegrityError:
+    except (sqlite3.IntegrityError, psycopg2.IntegrityError):
         flash("That username is already taken.", "danger")
         return redirect(url_for("index"))
 
     session.clear()
-    session["user_id"] = cursor.lastrowid
+    session["user_id"] = new_user_id
     session["username"] = username
     flash("Account created! You can now add your savings goals.", "success")
     return redirect(url_for("dashboard"))
@@ -638,4 +708,4 @@ def delete_transaction(transaction_id):
 
 if __name__ == "__main__":
     # debug=False is safer for a final demonstration.
-    app.run(host="127.0.0.1", port=5001, debug=False)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5001)), debug=False)

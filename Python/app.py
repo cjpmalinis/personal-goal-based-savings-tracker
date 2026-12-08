@@ -10,6 +10,42 @@ from flask import (Flask, render_template, request, redirect, url_for,
 from markupsafe import Markup, escape
 from werkzeug.security import generate_password_hash, check_password_hash
 
+# Shared choices used by forms, transaction validation and analytics.
+SECURITY_QUESTIONS = [
+    "What was the name of your first pet?",
+    "What is your mother's maiden name?",
+    "What city were you born in?",
+    "What was your first school's name?",
+    "What is your favorite food?",
+]
+ACCOUNT_TYPES = {"bank": "Bank", "digital": "Digital Bank", "cash": "Cash"}
+ACCOUNT_ICONS = {"bank": "bank", "digital": "card", "cash": "cash"}
+CATEGORIES = {
+    "income": "Income",
+    "expense": "Expense",
+    "investment": "Investment",
+    "savings": "Savings",
+    "emergency": "Emergency fund",
+}
+CHART_COLORS = {
+    "income": "#1fa463",
+    "expense": "#e5484d",
+    "investment": "#3b82f6",
+    "savings": "#f5a524",
+    "emergency": "#8b5cf6",
+}
+TIERS = [(1_000_000, "₱1M"), (5_000_000, "₱5M"), (10_000_000, "₱10M")]
+PERIODS = {
+    "week": ("1 Week", 7, "day"),
+    "2weeks": ("2 Weeks", 14, "day"),
+    "month": ("1 Month", 30, "day"),
+    "quarter": ("Quarterly", 91, "week"),
+    "year": ("1 Year", 365, "month"),
+    "2years": ("2 Years", 730, "month"),
+    "5years": ("5 Years", 1825, "month"),
+    "10years": ("10 Years", 3650, "year"),
+}
+
 # HTML and CSS live in the Web folder (one level up from this file)
 app = Flask(__name__, template_folder="../Web", static_folder="../Web")
 if os.environ.get("RENDER") and not os.environ.get("SECRET_KEY"):

@@ -193,6 +193,22 @@ def init_db():
                     UPDATE transactions SET category='expense'
                     WHERE category='goal' OR (goal_id IS NOT NULL AND category='savings')
                 """)
+                # One-time, explicit fresh-start reset requested by the project owner.
+                # The migration marker prevents later deploys/restarts from clearing new data.
+                c.execute("""
+                    CREATE TABLE IF NOT EXISTS app_migrations (
+                        migration_key TEXT PRIMARY KEY,
+                        applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                """)
+                c.execute(
+                    "INSERT INTO app_migrations(migration_key) VALUES (%s) "
+                    "ON CONFLICT (migration_key) DO NOTHING RETURNING migration_key",
+                    ("2026-12-08-reset-all-user-data",)
+                )
+                if c.fetchone():
+                    c.execute("TRUNCATE TABLE transactions, goals, accounts, users "
+                              "RESTART IDENTITY CASCADE")
             conn.commit()
         finally:
             conn.close()

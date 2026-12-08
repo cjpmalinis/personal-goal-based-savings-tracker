@@ -1,31 +1,32 @@
-# Personal Goal-Based Savings Tracker
+# Savings Tracker — Fresh Start Deployment
 
-This is the latest SavingsTracker project with the updated green-and-white frontend, bank/digital-bank/cash accounts, savings goals, categories, analytics, milestones, account settings, and security-question password recovery.
+This package is based on the latest PostgreSQL/Render-ready Savings Tracker project.
 
-## Database
-- Local development: SQLite (`Python/savings.db`)
-- Hosted deployment: Neon PostgreSQL using the `DATABASE_URL` environment variable.
-- The application creates and updates the PostgreSQL schema at startup.
+## IMPORTANT: one-time Neon database reset
 
-## Local development
-```bash
-python -m pip install -r requirements.txt
-python Python/app.py
-```
-Open http://127.0.0.1:5001.
+The first time this version starts against the configured Neon PostgreSQL database, it runs a one-time migration that permanently clears:
+- all users
+- all bank/digital/cash accounts
+- all savings goals
+- all transactions
 
-## Render + Neon deployment
-1. Push the files in this repository to GitHub, with `render.yaml` at the repository root.
-2. In Render, sync the Blueprint.
-3. Set `DATABASE_URL` to the Neon PostgreSQL connection string.
-4. Keep the generated `SECRET_KEY` environment variable.
-5. Deploy with the Render Blueprint.
+It then records the migration key `2026-12-08-reset-all-user-data` in `app_migrations`. Later restarts and deployments will NOT repeat the reset. Newly registered users and their data will be retained.
 
-## Important data notes
-- Do not commit `Python/savings.db`, `.env`, database passwords, or connection strings to GitHub.
-- The SQLite database included in a developer's local copy is not automatically imported into Neon.
-- Existing PostgreSQL users from the previous username-based application are preserved in the database. During migration, legacy usernames are mapped to addresses ending in `@legacy.local`; those users may need to use the mapped address or arrange a profile update after signing in.
-- Existing savings goals and transaction history are retained. Old transactions are assigned to a Cash account during migration when they did not have an account.
-- The app's active purchase goals are compared against the user's total available savings. When a goal is marked achieved, the user selects the account(s) that pay for it; the payment is recorded as an expense and can be undone from Achieved Goals.
-- This is a classroom project, not a production banking application. Do not store bank login credentials, card numbers, or other highly sensitive financial information.
-- Render's free web service can sleep after inactivity. Neon free tier has usage limits. Keep separate backups of important data.
+**This is destructive.** It is intended only because the project owner explicitly requested a complete fresh start. Back up the Neon database first if any old records may still be needed.
+
+## Deploy
+
+1. Extract this ZIP.
+2. Upload/replace the project contents at the root of the existing GitHub repository.
+3. Do not upload any local `.db` files or secrets.
+4. Commit to `main`; Render should deploy automatically.
+5. Keep the existing Render `DATABASE_URL` and `SECRET_KEY` environment variables unchanged.
+6. After Render reports Live, test signup and login.
+
+## Important
+
+- The one-time reset runs only when `DATABASE_URL` points to the Neon PostgreSQL database.
+- It does not delete the PostgreSQL schema or migration history.
+- Do not remove the `app_migrations` table or the migration key; doing so would allow the reset to run again.
+- The Python syntax is checked, but the live deployment must still be tested.
+- Free hosting/database plans have limits. Keep backups of important data.
